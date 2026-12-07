@@ -1,6 +1,7 @@
 import { parse } from 'csv-parse';
 import fs from 'fs';
 import path from 'path';
+import { pipeline } from 'stream';
 import iconv from 'iconv-lite';
 
 import { IDelimitedProcessorConfig, processStream } from '../types';
@@ -30,7 +31,6 @@ export class DelimitedProcessor extends DirectoryProcessor {
         for (const file of this.files) {
             const filePath = path.join(this.path, file);
             const fileReadStream = fs.createReadStream(filePath);
-            const streamToParse = this.encoding ? fileReadStream.pipe(iconv.decodeStream(this.encoding)) : fileReadStream;
             const parser = parse({
                 quote: this.qualifier,
                 delimiter: this.delimiter,
@@ -39,7 +39,11 @@ export class DelimitedProcessor extends DirectoryProcessor {
                 relax_quotes: true,
                 relax_column_count: true,
             });
-            const readStream = streamToParse.pipe(parser);
+            // pipeline forwards a read or decode error to the parser, so the generator rejects
+            // instead of the error being emitted with no listener.
+            const readStream = this.encoding
+                ? pipeline(fileReadStream, iconv.decodeStream(this.encoding), parser, () => { })
+                : pipeline(fileReadStream, parser, () => { });
             const generator = getDelimitedGenerator({
                 hasHeader: this.hasHeader,
                 readStream,

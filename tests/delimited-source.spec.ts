@@ -215,3 +215,19 @@ it('renames duplicate header columns by appending index and maps obj accordingly
     expect(keys).toContain('Quarter (1)');
     expect(keys).toContain('Quarter (2)');
 });
+
+it('reports a processingError instead of crashing the process when the file cannot be read', async () => {
+    await fs.appendFile(filePath, 'placeholder\n');
+    const destination = new CustomDestination();
+    const processor = new DelimitedProcessor({
+        path: './',
+        files: ['does-not-exist.txt'],
+        rowSeparator: '\n',
+        encoding: 'utf16le',
+    });
+    const job = new Job(processor, [destination]);
+    const errors: any[] = [];
+    job.on('processingError', async (err) => { errors.push(err); });
+    await job.run();
+    expect(errors).toHaveLength(1);
+});
