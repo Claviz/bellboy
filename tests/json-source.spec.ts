@@ -104,3 +104,18 @@ it('reads root data from JSON file using jsonPath as string', async () => {
         'world',
     ]);
 });
+
+it('reports a processingError instead of crashing the process when the JSON file is malformed', async () => {
+    await fs.appendFile(filePath, '["hello", }');
+    const destination = new CustomDestination();
+    const processor = new JsonProcessor({
+        path: './',
+        files: [filePath],
+        jsonPath: /(\d+)/,
+    });
+    const job = new Job(processor, [destination]);
+    const errors: any[] = [];
+    job.on('processingError', async (err) => { errors.push(err); });
+    await job.run();
+    expect(errors).toHaveLength(1);
+});

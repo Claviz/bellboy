@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { pipeline } from 'stream';
 import { pick } from 'stream-json/filters/Pick';
 import { parser } from 'stream-json/Parser';
 import { streamValues } from 'stream-json/streamers/StreamValues';
@@ -26,11 +27,16 @@ export class JsonProcessor extends DirectoryProcessor {
     async process(processStream: processStream) {
         for (const file of this.files) {
             const filePath = path.join(this.path, file);
-            const stream = fs.createReadStream(filePath)
-                .pipe(parser())
-                .pipe(pick({ filter: this.jsonPath || '' }))
-                .pipe(streamValues())
-                .pipe(getValueFromJSONChunk());
+            // pipeline forwards an error from any stage (unreadable file, malformed JSON)
+            // to the returned stream, so processStream rejects instead of crashing the process.
+            const stream = pipeline(
+                fs.createReadStream(filePath),
+                parser(),
+                pick({ filter: this.jsonPath || '' }),
+                streamValues(),
+                getValueFromJSONChunk(),
+                () => { },
+            );
 
             await processStream(stream, file, filePath);
         };
