@@ -4,6 +4,7 @@ import { pick } from 'stream-json/filters/Pick';
 import { parser } from 'stream-json/Parser';
 import { streamValues } from 'stream-json/streamers/StreamValues';
 import iconv from 'iconv-lite';
+import { pipeline } from 'stream';
 
 import { AuthorizationRequest, IDelimitedHttpProcessorConfig, IJsonHttpProcessorConfig, IXmlHttpProcessorConfig, processStream } from '../types';
 import { applyHttpAuthorization, getDelimitedGenerator, getValueFromJSONChunk, removeCircularReferencesFromChunk } from '../utils';
@@ -98,20 +99,28 @@ export class HttpProcessor extends Processor {
             });
         } else if (this.dataFormat === 'json') {
             const requestStream = await axios({ ...options, responseType: 'stream', }).catch(errorHandler);
-            const jsonStream = requestStream.data
-                .pipe(parser())
-                .pipe(pick({ filter: this.jsonPath || '' }))
-                .pipe(streamValues())
-                .pipe(getValueFromJSONChunk());
+            // pipeline forwards a parse error from any stage to the returned stream, so processStream
+            // rejects instead of the error being emitted with no listener.
+            const jsonStream = pipeline(
+                requestStream.data,
+                parser(),
+                pick({ filter: this.jsonPath || '' }),
+                streamValues(),
+                getValueFromJSONChunk(),
+                () => { },
+            );
             await new Promise((resolve, reject) => {
                 requestStream.data.on('error', reject);
                 processStream(jsonStream).then(resolve).catch(reject);
             });
         } else if (this.dataFormat === 'xml') {
             const requestStream = await axios({ ...options, responseType: 'stream' }).catch(errorHandler);
-            const xmlStream = requestStream.data
-                .pipe(saxStream(this.saxOptions))
-                .pipe(removeCircularReferencesFromChunk());
+            const xmlStream = pipeline(
+                requestStream.data,
+                saxStream(this.saxOptions),
+                removeCircularReferencesFromChunk(),
+                () => { },
+            );
             await new Promise((resolve, reject) => {
                 requestStream.data.on('error', reject);
                 processStream(xmlStream).then(resolve).catch(reject);

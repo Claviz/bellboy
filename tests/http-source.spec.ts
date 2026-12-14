@@ -163,6 +163,16 @@ app.get('/interrupted-json', async (req: any, res: any) => {
     }, 60);
 });
 
+app.get('/malformed-json', function (req: any, res: any) {
+    res.setHeader('Content-Type', 'application/json');
+    res.end('[{"text":"a"},{"text" "b"}]');
+});
+
+app.get('/malformed-xml', function (req: any, res: any) {
+    res.setHeader('Content-Type', 'application/xml');
+    res.end('<root><item><a>1</b></item></root>');
+});
+
 let server: any;
 let url: string;
 
@@ -219,6 +229,43 @@ it('handles interrupted valid JSON stream during HTTP request', async () => {
     await job.run();
     expect(events).toContain('processingError');
     expect(destination.getData().length).toBeGreaterThan(0);
+});
+
+it('reports a processingError instead of crashing the process when the JSON is malformed', async () => {
+    const destination = new CustomDestination({
+        batchSize: 1,
+    });
+    const processor = new HttpProcessor({
+        dataFormat: 'json',
+        connection: {
+            method: 'GET',
+            url: `${url}/malformed-json`,
+        },
+    });
+    const job = new Job(processor, [destination]);
+    const events: string[] = [];
+    job.onAny(async (event, payload) => events.push(event));
+    await job.run();
+    expect(events).toContain('processingError');
+});
+
+it('reports a processingError instead of crashing the process when the XML is malformed', async () => {
+    const destination = new CustomDestination({
+        batchSize: 1,
+    });
+    const processor = new HttpProcessor({
+        dataFormat: 'xml',
+        saxOptions: { strict: true, tag: 'item' },
+        connection: {
+            method: 'GET',
+            url: `${url}/malformed-xml`,
+        },
+    });
+    const job = new Job(processor, [destination]);
+    const events: string[] = [];
+    job.onAny(async (event, payload) => events.push(event));
+    await job.run();
+    expect(events).toContain('processingError');
 });
 
 it('streams delimited data from HTTP without interruption', async () => {
